@@ -34,6 +34,34 @@ PDF_RENDER_DPI = int(os.environ.get("PDF_RENDER_DPI", "200"))
 # 的 ocr_page 呼叫端），這裡只是使用者沒有明確帶值時的預設。
 OCR_DET_BOX_THRESH_DEFAULT = float(os.environ.get("OCR_DET_BOX_THRESH_DEFAULT", "0.3"))
 
+# 第二次偵測（補回第一次沒框到的行，見 ocr_utils/ocr_engine.py 的
+# _recover_missed_lines）。這幾個值不開放環境變數：桌面殼啟動服務時只傳
+# token，打包後改不到，留著只會讓人以為調得動。
+#
+# 第二次偵測用的門檻。使用者選的門檻比這個還低時用使用者的。
+OCR_RECOVER_BOX_THRESH = 0.1
+# 左右兩半各自往對面多看頁寬的這個比例（中間重疊帶是兩倍），配對兩半的框
+# 時靠重疊帶裡的中線高度判斷是不是同一行。
+OCR_RECOVER_HALF_OVERLAP = 0.05
+# 第二次偵測到的框，中線落在第一次已讀到的行裡的比例不到這個值，才算
+# 「第一次沒讀到」。
+OCR_RECOVER_MAX_COVERED = 0.5
+# 補進來的行，辨識信心至少要這麼高。0.5 是辨識引擎自己對一般文字行的保留
+# 門檻，第一次整頁辨識用的也是它。刻意不設得更高：漏掉一行之後沒有人會
+# 發現，認錯字還有校對。
+OCR_RECOVER_MIN_SCORE = 0.5
+# 補進來的行信心不到這個值，另外回報成「認不清楚的行」請人對照原檔。
+# 實測補回的真實句子多數在 0.87 以上；0.78 的那一行有一半的字認錯。
+OCR_RECOVER_UNCLEAR_SCORE = 0.8
+
+# 行距的判斷（見 ocr_utils/line_layout.py 的 wide_spacings 與 find_hints）。
+# 相鄰兩列的行距達到這一頁行距中位數的幾倍，就當成空檔：會單獨裁出來再
+# 偵測一次，也是「可能漏行」提示的候選。
+OCR_GAP_RATIO = 1.6
+# 行距不到這個倍數、而且前後看起來像段落交界的，當成段落之間的空行。
+OCR_GAP_BLANK_LINE_RATIO = 2.6
+# 一頁的列數少於這個值就不判斷（行距中位數沒有代表性）。
+OCR_GAP_MIN_ROWS = 6
 COVER_DETECT_DEFAULT = os.environ.get("COVER_DETECT_DEFAULT", "true").lower() == "true"
 COVER_DETECT_DARK_RATIO_THRESHOLD = float(os.environ.get("COVER_DETECT_DARK_RATIO_THRESHOLD", "0.35"))
 COVER_DETECT_SATURATION_THRESHOLD = float(os.environ.get("COVER_DETECT_SATURATION_THRESHOLD", "20"))

@@ -1,7 +1,7 @@
 """zh-cn-to-tw-ocr-service：只在使用者本機執行的小型 HTTP 服務，桌面殼
 （zh-cn-to-tw-mac / zh-cn-to-tw-windows）啟動時把這支服務當內嵌引擎
 subprocess 拉起來。職責範圍刻意畫得很窄：PDF -> (可選)封面偵測 ->
-逐頁 PaddleOCR -> 每頁簡體文字，回傳給呼叫端；不連 DB、不碰任何
+逐頁 OCR -> 每頁簡體文字，回傳給呼叫端；不連 DB、不碰任何
 Gemini/Claude/Neon 憑證——那些全部留在 zh-cn-to-tw-backend（Render）
 那一側，job/review 擁有權檢查、管理員權限、額度限制等規則也都留在
 那裡，不會因為多了這支本機服務而被繞過。
@@ -152,6 +152,7 @@ def _run_local_ocr_job(
 
         total_pages = get_pdf_page_count(pdf_path)
         page_images = render_pdf_pages(pdf_path, dpi=dpi)
+        cover_removed = False
 
         if not detect_cover:
             log("「偵測首頁是否為封面」已關閉，略過封面偵測")
@@ -184,6 +185,7 @@ def _run_local_ocr_job(
                 if result.is_cover:
                     lookahead = lookahead[1:]
                     total_pages -= 1
+                    cover_removed = True
                     log(
                         "首頁已自動移除，不列入 OCR 範圍；"
                         "如果判斷錯誤，請關閉「偵測首頁是否為封面」開關重新處理"
@@ -212,11 +214,41 @@ def _run_local_ocr_job(
         log(f"OCR 門檻值：{box_thresh}")
 
         pages: list[str] = []
+        possible_missing: list[dict] = []
+        recovered_lines = 0
         for image in page_images:
-            pages.append(ocr_page(image, box_thresh=box_thresh))
+            result = ocr_page(image, box_thresh=box_thresh)
+            pages.append(result.text)
+            recovered_lines += result.recovered
+            # 使用者要拿這個位置去對照原檔，所以除了輸出的第幾頁，也給原始
+            # PDF 的頁碼：封面被拿掉時差一頁，切割左右頁時兩頁對應同一張。
+            index = len(pages) - 1
+            source_index = index // 2 if split_left_right else index
+            for hint in result.hints:
+                possible_missing.append(
+                    {
+                        "kind": hint.kind,
+                        "page": len(pages),
+                        "pdf_page": source_index + 1 + (1 if cover_removed else 0),
+                        "half": ("left", "right")[index % 2] if split_left_right else None,
+                        "line": hint.line_number,
+                        "before": hint.before_text,
+                        "after": hint.after_text,
+                        "text": hint.text,
+                    }
+                )
             _update_job(job_id, current_page=len(pages))
 
-        _update_job(job_id, status="done", pages=pages, finished_at=time.time())
+        if recovered_lines:
+            log(f"有 {recovered_lines} 行在整頁偵測時沒框到，已用分區偵測補回")
+        gap_count = sum(1 for item in possible_missing if item["kind"] == "gap")
+        unclear_count = len(possible_missing) - gap_count
+        if possible_missing:
+            log(f"有 {gap_count} 處可能漏行、{unclear_count} 行認不清楚，位置列在下方")
+
+        _update_job(
+            job_id, status="done", pages=pages, possible_missing=possible_missing, finished_at=time.time()
+        )
     except Exception as exc:  # noqa: BLE001
         _update_job(
             job_id,
@@ -282,6 +314,9 @@ def ocr_pdf_start():
             "current_page": 0,
             "total_pages": None,
             "pages": None,
+            # 要請人對照原檔確認的位置（行距異常可能漏行、或某一行認不清楚），
+            # 跟 pages 一起在完成時填入。
+            "possible_missing": None,
             "logs": None,
             "error": None,
             "finished_at": None,

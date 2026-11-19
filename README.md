@@ -18,7 +18,7 @@
 ### 職責範圍（刻意畫得很窄）
 
 - `POST /ocr/pdf/start`：收 PDF，立刻回一個 `job_id`，實際辨識丟到背景執行緒跑。
-- `GET /ocr/pdf/status/<job_id>`：查詢進度，含目前階段（見下方「進度回報」）、目前頁數/總頁數，完成時附上每頁辨識出來的文字。
+- `GET /ocr/pdf/status/<job_id>`：查詢進度，含目前階段（見下方「進度回報」）、目前頁數/總頁數，完成時附上每頁辨識出來的文字，以及要請人對照原檔確認的位置（見下方「請人對照原檔確認的位置」）。
 - `GET /health`：就緒探測，不算活動、不重置閒置計時器。
 - **不連 DB、不碰任何 API 金鑰**——job/review 擁有權檢查、管理員權限、個人專案額度限制等規則全部留在 `zh-cn-to-tw-backend`，不會因為多了這支本機服務而被繞過。
 
@@ -41,6 +41,40 @@ OCR 之前，頁面圖片依序經過兩個可選步驟，由前端兩個開關�
 
 順序是先封面、後切割，因為封面偵測比對的是原始的第 1、2 張。已知的副作用：左右頁格式的檔案裡，如果第 2 張剛好有半邊幾乎全白，它的墨水量會偏低，第 1 張就可能因為相對門檻（1.5 倍）被誤判成封面拿掉——範例檔就撞到這個情況，遇到時要關掉封面偵測。
 
+### 補回整頁偵測漏掉的行
+
+整頁偵測會漏掉整行文字，沒有任何錯誤或警告；後面的 LLM 潤飾會把前後句接起來，校對時很難發現中間少了一句。認錯字後面還有校對把關，漏掉一行卻很可能再也沒有人發現，所以這一段的取捨一律是寧可多收。實測漏掉的有兩種：
+
+- **傾斜、彎曲的行**：手機拍的書頁，靠近裝訂處的文字行會整行傾斜、甚至沿著書頁彎曲，候選框分數偏低、過不了門檻。確認是偵測階段沒框到、不是辨識結果被濾掉：把辨識信心的門檻降到 0 那一行還是沒有，提高解析度或加強對比也沒用。
+- **孤立的短行**：段落最後只剩「了。」兩個字的一行、單獨佔一行的章節編號「4.」。引擎會先把整頁縮到長邊 2000 再偵測，縮小後這種行太小——那個「4.」在整頁的偵測機率圖上完全沒有反應；「了。」只圈到比字還小的框，照框裁出來的圖辨識結果是空字串。
+
+每一頁在原本的整頁辨識之後再補兩步（`ocr_utils/ocr_engine.py` 的 `_recover_missed_lines`）：
+
+1. **整頁切左右兩半再偵測一次**（中間各多看頁寬的 5%，形成重疊帶；門檻 0.1；只做偵測）。每一段只有半行長、接近直線，斜行就框得到。左半碰到右邊界的框、右半碰到左邊界的框，在重疊帶裡中線高度對得上的就是同一行，接成整行（`ocr_utils/line_layout.py` 的 `pair_half_segments`）。
+2. **每個空檔再偵測一次**。上一步補完之後，行距達到這一頁行距中位數 1.6 倍的空檔（`wide_spacings`）全部裁出來，同樣切左右兩半偵測。段落之間的空行也算——從行距分不出空行跟漏行，所以不分，每一個都實際看過。空檔只有幾行高、半頁寬，縮圖的倍率只有整頁的三分之一左右，等於用將近三倍的解析度看那一塊。同一頁的空檔上下疊成一張圖一次偵測（`_detect_bands`）。
+
+兩步找到的框都這樣處理：只留還沒讀到的（框的中線落在已讀到的行裡的比例不到一半；用中線與四邊形判斷，不用外接矩形的重疊面積——傾斜的相鄰兩行，外接矩形會重疊一半以上），裁成拉直的橫條圖辨識，信心達到 0.5 就補進結果，再跟第一次的行一起依閱讀順序排列。0.5 是辨識引擎自己對一般文字行的保留門檻，第一次整頁辨識用的也是它。補進來的行信心不到 0.8 的，另外回報成「認不清楚的行」（見下一節）。
+
+幾個選擇的理由，都有實測：
+
+- **只多做偵測，不整頁重新辨識**：一頁的時間大部分花在辨識。補行這兩步一頁多花約 8 秒（同一台機器上第一次辨識約 15–20 秒）。
+- **空檔要疊成一張圖**：一個空檔一張圖的話，引擎會把每一張都放大到偵測模型的最小邊長（736），一頁五六個空檔等於多做十幾次整頁偵測，實測一頁要 16–33 秒；疊起來之後約 8 秒，找到的行相同。
+- **切半比單純降低整頁門檻準**：整頁用 0.1 也框得到一部分漏掉的斜行，但框是整行長的斜四邊形，裁出來的字是歪的，辨識信心只有 0.55、內容是亂字；同一行切半之後信心 0.95 以上。
+- **左右兩個框分別拉直再接，不合成一個四邊形**：書頁彎曲時整行是一條曲線，合成一個四邊形會從中間偏出去切到字（實測信心 0.57–0.89、後半句變成亂字），分段拉直後 0.89–1.00。也不把兩半各自辨識出來的文字做字串接合：重疊帶邊緣被切到的字，兩邊會認成不同的字，字串對不上就會重複或缺字。
+- **太小的框先撐回行高再辨識**（`grow_to_line_height`）：孤立短行的框常常只圈到筆畫最密的一小塊，高度不到行高的一半。照框裁圖辨識出來是空字串或亂字（信心 0.04）；以框的中心撐回一個行高之後，同一個位置讀出「下。」，信心 0.90。
+
+閱讀順序也改用行的中線換算到頁面中央的高度來排（`sort_reading_order`），不用外接矩形的上緣：傾斜的頁面上，同一列的左右兩段、或一長一短的相鄰兩行，外接矩形的上緣高度不能直接比。
+
+### 請人對照原檔確認的位置
+
+辨識完每一頁會回報兩種位置（`ocr_utils/line_layout.py` 的 `find_hints`）：
+
+- **認不清楚的行**（`kind: "unclear"`）：補進來的行裡辨識信心不到 0.8 的。字已經放進結果，但可能錯很多（實測一行 0.78 的句子有一半的字認錯）。只回報落在正文欄位裡的，頁面邊緣拍到的隔壁頁文字不算。
+- **可能漏行**（`kind: "gap"`）：補完之後行距還是偏大的地方。相鄰兩列的行距達到這一頁行距中位數的 1.6 倍就是候選，再排除長得像正常版面的情況：缺口下面是置中的標題或頁碼、缺口上面還沒出現過正文（頁首到正文的距離沒有基準可比）、以及行距不到 2.6 倍而且前後像段落交界（上一列沒寫到右邊界，或下一列有縮排）。留下來的主要是「上一列寫滿、下一列頂著左邊界接著寫，中間卻空了一行」，以及空了兩行以上的地方。行距一律用行的中線換算到頁面中央的高度來算，傾斜的頁面才比得準；單獨佔一行的章節編號也算一列，不然編號上下的兩個空檔會被加成一個大缺口。
+
+結果放在 job 狀態的 `possible_missing` 欄位，跟 `pages` 一起在完成時回傳，每一筆是 `{kind, page, pdf_page, half, line, before, after, text}`：`page` 是輸出的第幾頁，`pdf_page` 是原始 PDF 的頁碼（封面被拿掉、切割左右頁時跟 `page` 不同），`half` 是切割左右頁時的 `left`／`right`。`kind` 是 `gap` 時 `line` 是缺口前一行在該頁的行號、`before`／`after` 是缺口前後兩行的文字；是 `unclear` 時 `line` 是那一行自己的行號、`text` 是辨識出來的文字。前端把它列在 Stage 1 的處理進度下方。
+
+「可能漏行」只是提示，兩個方向都會錯：頁面最上面第一行不見不會標；版面本來就留白的地方（例如插圖、佔一行的圖案）會被標出來。
 ### 服務生命週期：用到才開、用完就關
 
 這支服務本身不決定自己什麼時候啟動/關閉——完全由桌面殼跟網頁前端控制（見 `zh-cn-to-tw-mac`/`zh-cn-to-tw-web` README 的完整說明）。這支服務自己只保留兩個保險：
@@ -174,7 +208,7 @@ A small HTTP service that only ever runs on the user's own machine, launched by 
 ### Scope (deliberately narrow)
 
 - `POST /ocr/pdf/start`: accepts a PDF, immediately returns a `job_id`, runs the actual recognition on a background thread.
-- `GET /ocr/pdf/status/<job_id>`: reports progress, including the current phase (see "Progress Reporting" below) and current/total page counts, with each page's recognized text once done.
+- `GET /ocr/pdf/status/<job_id>`: reports progress, including the current phase (see "Progress Reporting" below) and current/total page counts, with each page's recognized text once done, plus the positions to check against the original (see "Positions to Check Against the Original" below).
 - `GET /health`: a readiness probe — doesn't count as activity, doesn't reset the idle timer.
 - **No database connection, no API keys of any kind** — job/review ownership checks, admin permissions, per-project quota limits all stay in `zh-cn-to-tw-backend` and can't be bypassed just because this local service exists.
 
@@ -197,6 +231,40 @@ The split **deliberately does no detection**. Auto-detecting it via "landscape a
 
 Cover detection runs first, then the split, because cover detection compares the original first two images. A known side effect: in a spread-format file, if the second image happens to have one nearly-blank half, its ink coverage comes out low, and the first image can then be misjudged as a cover (via the 1.5× relative threshold) and dropped — the sample file hit exactly this; when it happens, turn cover detection off.
 
+### Recovering Lines the Full-Page Detection Missed
+
+Full-page detection loses entire lines of text with no error or warning; the downstream LLM polish then joins the sentences on either side, so a proofreader has little chance of noticing that one is missing. A misread character still has proofreading behind it, whereas a lost line may never be noticed by anyone again, so every trade-off in this part leans toward keeping more. Two kinds of line were found to go missing:
+
+- **Slanted or curved lines**: on pages photographed from a bound booklet, text lines near the binding come out slanted across their whole length, or even curved along the page, so their candidate boxes score low and fail the threshold. This is a detection failure, not a recognition result being filtered out: with the recognition-confidence cutoff at 0 the line is still absent, and neither higher resolution nor contrast enhancement helps.
+- **Isolated short lines**: a paragraph's last line consisting of just two characters, or a section number ("4.") standing alone on its line. The engine first shrinks the whole page to a long side of 2000 before detecting, and after shrinking such a line is too small — that "4." produced no response at all in the full-page detection probability map, and the two-character line was boxed with a box smaller than the characters themselves, whose crop was recognized as an empty string.
+
+After the usual full-page recognition, each page gets two more steps (`_recover_missed_lines` in `ocr_utils/ocr_engine.py`):
+
+1. **Detect the whole page again as a left and a right half** (each reaching 5% of the page width past the middle, forming an overlap band; threshold 0.1; detection only). Each segment is only half a line long and close to straight, so slanted lines get boxed. A left-half box touching its right edge and a right-half box touching its left edge belong to the same line if their centerlines meet at the same height inside the overlap band; they are joined into one line (`pair_half_segments` in `ocr_utils/line_layout.py`).
+2. **Detect every empty stretch again.** Once step 1 has filled in what it can, every stretch whose line spacing reaches 1.6 times the page's median spacing (`wide_spacings`) is cropped out and detected the same way, as left and right halves. Blank lines between paragraphs are included — spacing alone cannot tell a blank line from a missing one, so no attempt is made and each one is actually looked at. A stretch is only a few lines tall and half a page wide, so it is shrunk only about a third as much as the full page, which amounts to viewing that area at nearly three times the resolution. All of a page's stretches are stacked vertically into one image and detected in a single call (`_detect_bands`).
+
+Boxes from both steps are handled the same way: only those not already read are kept (less than half of the box's centerline falls inside lines already read; the test uses the centerline against the quadrilaterals, not bounding-rectangle overlap — the bounding rectangles of two adjacent slanted lines overlap by more than half), each is cropped into a straightened strip and recognized, and it is added to the result if its confidence reaches 0.5, then sorted into reading order together with the first pass's lines. 0.5 is the recognition engine's own cutoff for keeping an ordinary text line, the same one the first full-page pass uses. Added lines scoring under 0.8 are additionally reported as "unclear lines" (see the next section).
+
+The reasons behind these choices, each backed by measurement:
+
+- **Only detection is added; the page is not recognized a second time**: most of a page's time goes to recognition. The two recovery steps add about 8 s per page (on the same machine the first pass takes about 15–20 s).
+- **Empty stretches must be stacked into one image**: with one image per stretch, the engine enlarges each one to the detection model's minimum side length (736), so five or six stretches on a page cost as much as a dozen extra full-page detections — measured at 16–33 s per page; stacked, it is about 8 s and finds the same lines.
+- **Halving beats simply lowering the full-page threshold**: a full-page pass at 0.1 does box some of the missed slanted lines, but as one long slanted quadrilateral whose crop is skewed, giving a recognition confidence of only 0.55 and garbled text; the same line read in halves scores above 0.95.
+- **Straighten the left and right boxes separately and join them, rather than merging them into one quadrilateral**: when the page is curved the line is a curve, so a single quadrilateral drifts off it in the middle and cuts through characters (measured confidence 0.57–0.89, with the second half of the sentence garbled), versus 0.89–1.00 when straightened piecewise. Nor are the two halves' recognized strings stitched together: a character cut by the edge of the overlap band is read differently from each side, and when the strings fail to line up the result has duplicated or missing characters.
+- **A box that is too small is grown back to line height before recognition** (`grow_to_line_height`): the box for an isolated short line often encloses only the densest patch of strokes, less than half a line tall. Cropped to that box, the text is recognized as an empty string or garbage (confidence 0.04); grown about its center to one line height, the same position reads correctly with confidence 0.90.
+
+Reading order is now also derived from each line's centerline projected to the horizontal middle of the page (`sort_reading_order`) instead of the top of its bounding rectangle: on a slanted page, the tops of two segments of the same row, or of a long line and a short neighbour, are not comparable.
+
+### Positions to Check Against the Original
+
+After each page is recognized, two kinds of position are reported (`find_hints` in `ocr_utils/line_layout.py`):
+
+- **Unclear lines** (`kind: "unclear"`): added lines whose recognition confidence is under 0.8. The text is already in the result but may be badly wrong (one sentence measured at 0.78 had half its characters misread). Only lines within the body column are reported; text from the facing page caught at the edge of the photo does not count.
+- **Possible missing lines** (`kind: "gap"`): places where the spacing is still too large after recovery. Two adjacent rows whose spacing reaches 1.6 times the page's median spacing are a candidate, and candidates that look like ordinary layout are then dropped: the row below the gap is a centered heading or page number; no body-width line has appeared above the gap yet (the header-to-body distance has no baseline to compare against); or the spacing is under 2.6 times and the surroundings look like a paragraph boundary (the row above stops short of the right margin, or the row below is indented). What remains is mainly "the row above is full, the row below continues from the left margin, yet there is an empty line between them," plus places where two or more lines' worth of space is empty. Spacing is always measured between centerlines projected to the horizontal middle of the page, which is what makes it comparable on a slanted page; a section number standing alone on its line counts as a row too, otherwise the gaps above and below it would add up to one large gap.
+
+The result goes into the job state's `possible_missing` field, returned along with `pages` on completion. Each entry is `{kind, page, pdf_page, half, line, before, after, text}`: `page` is the output page number, `pdf_page` is the page number in the original PDF (different from `page` when the cover was dropped or left/right pages are split), and `half` is `left`/`right` when left/right splitting is on. For `gap`, `line` is the line number within that page of the line just before the gap and `before`/`after` are the text of the lines on either side; for `unclear`, `line` is that line's own number and `text` is what was recognized. The frontend lists them below Stage 1's progress log.
+
+"Possible missing line" is only a hint, and it errs in both directions: a lost first line at the very top of a page is not flagged, and a layout that genuinely leaves space (an illustration, a graphic occupying a line) is flagged.
 ### Service Lifecycle: Start on Use, Stop When Done
 
 This service doesn't decide its own start/stop timing at all — that's entirely controlled by the desktop shell and the web frontend (full story in `zh-cn-to-tw-mac`/`zh-cn-to-tw-web`'s READMEs). It keeps only two safety nets of its own:
