@@ -178,7 +178,7 @@ pyinstaller packaging\ocr_service.spec --noconfirm
 | `OCR_SERVICE_PORT` | 監聽的 port，沒設定就讓系統配一個空的 |
 | `OCR_SERVICE_TOKEN` | `/ocr/pdf/start` 要求的驗證 token，沒設定就不驗證（本機開發用） |
 | `OCR_SERVICE_IDLE_TIMEOUT_MINUTES` | 閒置多久自我關閉，單位分鐘（沒有 job 在跑才算），預設 30 |
-| `PDF_RENDER_DPI` | 請求沒帶 `dpi` 時，PDF 轉圖片的解析度，預設 200 |
+| `PDF_RENDER_DPI` | 請求沒帶 `dpi` 時，PDF 轉圖片的解析度，預設 200。請求帶的 `dpi` 必須介於 100–400（跟前端 DPI 欄位的範圍一致），超出範圍回 400：不設上限的話，一個很大的 dpi 會讓 PyMuPDF 配置一張巨大的點陣圖，A4 用 5000 dpi 畫一頁就要好幾 GB 記憶體 |
 | `OCR_DET_BOX_THRESH_DEFAULT` | 請求沒帶 `box_thresh` 時的偵測框門檻，預設 0.3（為什麼不是套件預設的 0.5，見 `configs/config.py` 的說明） |
 | `COVER_DETECT_DEFAULT` | 請求沒帶 `detect_cover` 時要不要做封面偵測，預設 `true` |
 | `COVER_DETECT_DARK_RATIO_THRESHOLD` | 封面偵測：首頁墨水覆蓋率超過這個值就判定為封面，預設 0.35 |
@@ -368,7 +368,7 @@ The result lands in `dist/zh-cn-to-tw-ocr-service/`, a fully self-contained dire
 | `OCR_SERVICE_PORT` | Port to listen on; unset lets the OS assign a free one |
 | `OCR_SERVICE_TOKEN` | Token required by `/ocr/pdf/start`; unset means no verification (for local dev) |
 | `OCR_SERVICE_IDLE_TIMEOUT_MINUTES` | How long idle, in minutes (with no job running), before self-shutdown; default 30 |
-| `PDF_RENDER_DPI` | PDF-to-image resolution when a request doesn't send `dpi`; default 200 |
+| `PDF_RENDER_DPI` | PDF-to-image resolution when a request doesn't send `dpi`; default 200. A `dpi` sent with a request must be within 100–400 (the same range as the frontend's DPI field), otherwise the request gets a 400: without an upper bound, a huge dpi makes PyMuPDF allocate an enormous bitmap — one A4 page at 5000 dpi needs several GB of memory |
 | `OCR_DET_BOX_THRESH_DEFAULT` | Detection-box threshold when a request doesn't send `box_thresh`; default 0.3 (for why it isn't the package's own 0.5, see the comment in `configs/config.py`) |
 | `COVER_DETECT_DEFAULT` | Whether to run cover detection when a request doesn't send `detect_cover`; default `true` |
 | `COVER_DETECT_DARK_RATIO_THRESHOLD` | Cover detection: page 1 is judged a cover if its ink coverage exceeds this; default 0.35 |

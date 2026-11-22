@@ -276,6 +276,10 @@ def ocr_pdf_start():
         dpi = int(request.form.get("dpi") or config.PDF_RENDER_DPI)
     except (TypeError, ValueError):
         return jsonify({"error": "dpi 必須是整數"}), 400
+    if not (config.PDF_RENDER_DPI_MIN <= dpi <= config.PDF_RENDER_DPI_MAX):
+        return jsonify(
+            {"error": f"dpi 必須介於 {config.PDF_RENDER_DPI_MIN}-{config.PDF_RENDER_DPI_MAX} 之間"}
+        ), 400
 
     detect_cover_raw = request.form.get("detect_cover")
     detect_cover = (

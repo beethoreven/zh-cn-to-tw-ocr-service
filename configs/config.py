@@ -24,6 +24,13 @@ IDLE_TIMEOUT_MINUTES = float(os.environ.get("OCR_SERVICE_IDLE_TIMEOUT_MINUTES", 
 
 PDF_RENDER_DPI = int(os.environ.get("PDF_RENDER_DPI", "200"))
 
+# dpi 的上下限，跟前端 DPI 欄位的範圍一致（zh-cn-to-tw-backend 的 DPI_MIN／
+# DPI_MAX，經由 /api/options 給前端）。不設上限的話，一個很大的 dpi 會讓
+# PyMuPDF 配置一張巨大的點陣圖：A4 用 5000 dpi 畫，一頁就要好幾 GB 記憶體，
+# 足以讓使用者的電腦卡死。
+PDF_RENDER_DPI_MIN = 100
+PDF_RENDER_DPI_MAX = 400
+
 # RapidOCR 偵測階段候選文字框的信心分數門檻（不是辨識信心）。套件自帶
 # config.yaml 預設 0.5，實測撞到真實案例：一份劇本裡有兩整行清清楚楚的
 # 文字，候選框信心分數卡在 0.3~0.5 之間，被 0.5 這個門檻擋掉、整行憑空
