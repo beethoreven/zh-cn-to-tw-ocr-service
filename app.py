@@ -41,13 +41,14 @@ app = Flask(__name__)
 #   但 Mac 版改成自訂 scheme 之前，打包進去的還是 file:// 版的殼，所以先留著。
 # 跟 zh-cn-to-tw-backend/app.py 的 CORS 設定保持一致——兩邊都要改，
 # 只改一邊就會像上面那次一樣，後端通了、本機 OCR 卻被擋。
+# 以前的純瀏覽器版（GitHub Pages）從來不會打這支本機服務，那個網址現在
+# 只放下載頁，所以不在清單裡。
 # 本機開發用（任意 port 的 localhost/127.0.0.1）也一併放行——桌面殼
 # 測試時常用 WEB_BASE_URL_OVERRIDE 指到本機的 http.server，origin 是
 # http://localhost:<port>，也需要放行。
 CORS(
     app,
     origins=[
-        "https://beethoreven.github.io",
         r"http://localhost:\d+",
         r"http://127\.0\.0\.1:\d+",
         "https://zh-cn-to-tw.example",

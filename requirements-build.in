@@ -1,0 +1,14 @@
+# 只有「打包成獨立執行檔」時才需要，不是這支服務執行期間的依賴——
+# 跑 python3 app.py（或最終打包出來的凍結執行檔）都用不到這個檔案，
+# 只有要重新產生 dist/ 底下那份可散布的執行檔時才需要裝。
+#
+# 用法：
+#   pip install -r requirements.txt -r requirements-build.txt
+#   （完整的重建步驟見 README.md「打包成獨立執行檔」一節）
+#
+# requirements-build.txt 由這個檔案產生，連同間接相依與雜湊一起鎖住，不要手改。
+# 用 -c 讓兩個檔案共同的間接相依（例如 packaging）解出同一個版本，兩個檔案
+# 一起裝時才不會互相衝突。requirements.txt 重新產生之後，這個也要重新產生：
+#   uv pip compile requirements-build.in --python-version 3.9 --universal --generate-hashes -o requirements-build.txt
+-c requirements.txt
+pyinstaller==6.22.3
