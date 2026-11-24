@@ -32,7 +32,7 @@ PaddleOCR 的模型不是 process 啟動時就載入，是第一次真的呼叫�
 
 ### 頁面前處理：封面偵測與切割左右頁
 
-OCR 之前，頁面圖片依序經過兩個可選步驟，由前端兩個開關控制。10.15 分流的 `zh-cn-to-tw-mac/Legacy/.../VisionOCRManager.swift` 用同樣的順序、同樣的算法實作。
+OCR 之前，頁面圖片依序經過兩個可選步驟，由前端兩個開關控制。10.15 分流的 `zh-cn-to-tw-mac/Legacy/.../TesseractOCRManager.swift` 用同樣的順序、同樣的算法實作。
 
 1. **偵測首頁是否為封面**（預設開）：拿第 1、2 頁比墨水覆蓋率跟飽和度（`ocr_utils/cover_detect.py`），判定為封面就拿掉第 1 頁。
 2. **切割左右頁格式**（預設關，2026-10-03 新增）：有些劇本是把攤開的兩頁掃成一張橫式圖（例如 595×433），左右各有完整的頁首與頁碼，中間是空白的裝訂邊。開關打開就把每一張從正中間切開，左半是前一頁、右半是後一頁（4 張橫式 → 8 頁直式），再進 OCR（`ocr_utils/pdf_to_images.py` 的 `split_left_right_pages`）。
@@ -222,7 +222,7 @@ The fix was pulling model loading into its own explicit step: the job state gain
 
 ### Page Pre-processing: Cover Detection and Left/Right Page Splitting
 
-Before OCR, page images go through two optional steps in order, controlled by two switches in the frontend. The 10.15 tier's `zh-cn-to-tw-mac/Legacy/.../VisionOCRManager.swift` implements the same order and the same algorithms.
+Before OCR, page images go through two optional steps in order, controlled by two switches in the frontend. The 10.15 tier's `zh-cn-to-tw-mac/Legacy/.../TesseractOCRManager.swift` implements the same order and the same algorithms.
 
 1. **Detect whether the first page is a cover** (on by default): compares ink coverage and saturation between pages 1 and 2 (`ocr_utils/cover_detect.py`), and drops page 1 if it's judged a cover.
 2. **Split left/right page format** (off by default, added 2026-10-03): some scripts are scanned as an open spread — two pages side by side on one landscape image (e.g. 595×433), each half with its own full header and page number, and a blank binding gutter in the middle. With the switch on, every image is cut down the exact middle, the left half becoming the earlier page and the right half the later one (4 landscape images → 8 portrait pages), before OCR (`split_left_right_pages` in `ocr_utils/pdf_to_images.py`).
