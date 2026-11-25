@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 
-import fitz  # PyMuPDF
+import pymupdf
 from PIL import Image
 
 from configs import config
@@ -14,7 +14,7 @@ def get_pdf_page_count(pdf_path: str) -> int:
     """只讀取頁數，不渲染任何一頁——呼叫端要在還沒實際轉圖之前就先知道
     總頁數（例如記 log、算進度）時用這個，不要為了拿頁數就把整份 PDF
     轉完。"""
-    with fitz.open(pdf_path) as doc:
+    with pymupdf.open(pdf_path) as doc:
         return doc.page_count
 
 
@@ -28,9 +28,9 @@ def render_pdf_pages(pdf_path: str, dpi: int | None = None) -> Iterator[Image.Im
     失敗）。呼叫端應該一次處理一頁（轉圖 → OCR → 丟棄這個 Image）就
     繼續下一頁，不要自己把整個產生器塞回 list。"""
     zoom = (dpi or config.PDF_RENDER_DPI) / 72  # PDF 預設 72 DPI，換算縮放倍率
-    matrix = fitz.Matrix(zoom, zoom)
+    matrix = pymupdf.Matrix(zoom, zoom)
 
-    with fitz.open(pdf_path) as doc:
+    with pymupdf.open(pdf_path) as doc:
         for page in doc:
             pix = page.get_pixmap(matrix=matrix)
             mode = "RGB" if pix.n < 4 else "RGBA"

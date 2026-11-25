@@ -118,10 +118,13 @@ CORS 放行清單要涵蓋桌面殼載入頁面的每一種方式，因為瀏覽
 
 ## 本機開發
 
+Python 一律用 3.12（`.python-version`），開發跟打包用同一版。macOS 用 [uv](https://docs.astral.sh/uv/) 安裝的 3.12（或 python.org 的安裝檔）：打包時直譯器會一起被包進 App，它自己的最低系統版本要在 macOS 11 以下；pyenv、Homebrew 在新系統上自己編的 Python 是跟著開發機的版本（例如 26），包出來在舊系統上跑不起來，`build_mac_dmg.sh` 會檢查並拒絕。Windows 用 python.org 的 3.12 安裝檔（會一起裝 `py` 啟動器）。
+
 macOS：
 
 ```bash
-python3 -m venv venv
+uv python install 3.12
+"$(uv python find 3.12)" -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 python3 app.py
@@ -130,7 +133,7 @@ python3 app.py
 Windows：
 
 ```powershell
-python -m venv venv
+py -3.12 -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python app.py
@@ -154,7 +157,8 @@ curl http://127.0.0.1:<port>/ocr/pdf/status/<job_id>
 macOS：
 
 ```bash
-python3 -m venv venv
+uv python install 3.12
+"$(uv python find 3.12)" -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt -r requirements-build.txt
 pyinstaller packaging/ocr_service.spec --noconfirm
@@ -163,13 +167,13 @@ pyinstaller packaging/ocr_service.spec --noconfirm
 Windows：
 
 ```powershell
-python -m venv venv
+py -3.12 -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt -r requirements-build.txt
 pyinstaller packaging\ocr_service.spec --noconfirm
 ```
 
-`requirements.txt` 與 `requirements-build.txt` 連同間接相依與每個檔案的雜湊一起鎖住，pip 會自動比對雜湊，對不上就拒絕安裝。不要手改它們：要新增或升級套件，改 `requirements.in`／`requirements-build.in`（停版原因都寫在 `requirements.in`），再照檔案開頭的指令用 `uv pip compile` 重新產生，兩個都要重新產生。同一份檔案涵蓋 Mac 與 Windows，也列出 Python 3.10 以上才會用到的版本，打包用的 Python 3.9 只會裝到對應的那幾行。
+`requirements.txt` 與 `requirements-build.txt` 連同間接相依與每個檔案的雜湊一起鎖住，pip 會自動比對雜湊，對不上就拒絕安裝。不要手改它們：要新增或升級套件，改 `requirements.in`／`requirements-build.in`（停版原因都寫在 `requirements.in`），再照檔案開頭的指令用 `uv pip compile` 重新產生，兩個都要重新產生。同一份檔案涵蓋 Mac 與 Windows，只解 Python 3.12。
 
 打包結果在 `dist/zh-cn-to-tw-ocr-service/`，是完全自足的目錄——**執行期完全不需要 Python、不需要任何 venv**，這是 PyInstaller onedir 打包的重點，凍結執行檔可以在沒有裝 Python 的機器上直接跑。上面這個 venv 只在「重新產生這份打包結果」時才需要，跟最終使用者拿到的東西（.app/.exe 裡的內容）無關。實測 Windows 打包結果約 278MB，比舊版 paddleocr 打包（約 850MB）小非常多——這不只是 Win7 決策帶來的效果（見 `zh-cn-to-tw-windows` README），主要就是 onnxruntime 本身遠比 paddlepaddle 精簡。
 
@@ -310,10 +314,13 @@ The orphan-process watchdog mentioned above under "Service Lifecycle" (polling w
 
 ## Local Development
 
+Always use Python 3.12 (`.python-version`), the same version for development and packaging. On macOS use 3.12 installed by [uv](https://docs.astral.sh/uv/) (or the python.org installer): packaging bundles the interpreter into the app, so its own minimum OS must be macOS 11 or lower; Python built by pyenv or Homebrew on a new system follows the development machine (e.g. 26) and won't run on older systems, and `build_mac_dmg.sh` checks for this and refuses. On Windows use the python.org 3.12 installer (it also installs the `py` launcher).
+
 macOS:
 
 ```bash
-python3 -m venv venv
+uv python install 3.12
+"$(uv python find 3.12)" -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 python3 app.py
@@ -322,7 +329,7 @@ python3 app.py
 Windows:
 
 ```powershell
-python -m venv venv
+py -3.12 -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python app.py
@@ -346,7 +353,8 @@ Since switching to `rapidocr_onnxruntime` (see "Why paddleocr Was Replaced With 
 macOS:
 
 ```bash
-python3 -m venv venv
+uv python install 3.12
+"$(uv python find 3.12)" -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt -r requirements-build.txt
 pyinstaller packaging/ocr_service.spec --noconfirm
@@ -355,13 +363,13 @@ pyinstaller packaging/ocr_service.spec --noconfirm
 Windows:
 
 ```powershell
-python -m venv venv
+py -3.12 -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt -r requirements-build.txt
 pyinstaller packaging\ocr_service.spec --noconfirm
 ```
 
-`requirements.txt` and `requirements-build.txt` lock the indirect dependencies too, along with every file's hash; pip checks the hashes automatically and refuses to install anything that doesn't match. Don't edit them by hand: to add or upgrade a package, change `requirements.in` / `requirements-build.in` (the reasons for held versions live in `requirements.in`), then regenerate both with `uv pip compile` using the command at the top of each file. One file covers both Mac and Windows and also lists versions only used on Python 3.10 and later; the Python 3.9 used for packaging installs only the lines that apply to it.
+`requirements.txt` and `requirements-build.txt` lock the indirect dependencies too, along with every file's hash; pip checks the hashes automatically and refuses to install anything that doesn't match. Don't edit them by hand: to add or upgrade a package, change `requirements.in` / `requirements-build.in` (the reasons for held versions live in `requirements.in`), then regenerate both with `uv pip compile` using the command at the top of each file. One file covers both Mac and Windows and resolves for Python 3.12 only.
 
 The result lands in `dist/zh-cn-to-tw-ocr-service/`, a fully self-contained directory — **it needs no Python and no venv at runtime**, which is the whole point of PyInstaller's onedir mode: the frozen executable runs on a machine with no Python installed at all. The venv above is only needed to *regenerate* this build output — it has nothing to do with what the end user actually receives (what ships inside the `.app`/`.exe`). Measured on Windows: about 278MB, far smaller than the old paddleocr-based build (roughly 850MB) — that's not primarily a side effect of dropping Windows 7 support (see `zh-cn-to-tw-windows`'s README), it's mostly just onnxruntime being far leaner than paddlepaddle.
 

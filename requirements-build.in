@@ -9,6 +9,6 @@
 # requirements-build.txt 由這個檔案產生，連同間接相依與雜湊一起鎖住，不要手改。
 # 用 -c 讓兩個檔案共同的間接相依（例如 packaging）解出同一個版本，兩個檔案
 # 一起裝時才不會互相衝突。requirements.txt 重新產生之後，這個也要重新產生：
-#   uv pip compile requirements-build.in --python-version 3.9 --universal --generate-hashes -o requirements-build.txt
+#   uv pip compile requirements-build.in --python-version 3.12 --universal --generate-hashes -o requirements-build.txt
 -c requirements.txt
 pyinstaller==6.22.3
