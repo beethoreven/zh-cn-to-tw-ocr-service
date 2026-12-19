@@ -215,6 +215,9 @@ def _run_local_ocr_job(
         log(f"OCR 門檻值：{box_thresh}")
 
         pages: list[str] = []
+        # 每一頁的版面（每一行的位置），後端 Stage 1 靠它用程式判斷頁首頁碼、接行與
+        # 分段（見 zh-cn-to-tw-backend 的 pipeline/layout_join.py），跟 pages 一頁對一頁
+        layout: list[dict] = []
         possible_missing: list[dict] = []
         recovered_lines = 0
         for image in page_images:
@@ -225,13 +228,18 @@ def _run_local_ocr_job(
             # PDF 的頁碼：封面被拿掉時差一頁，切割左右頁時兩頁對應同一張。
             index = len(pages) - 1
             source_index = index // 2 if split_left_right else index
+            pdf_page = source_index + 1 + (1 if cover_removed else 0)
+            half = ("left", "right")[index % 2] if split_left_right else None
+            layout.append(
+                {"w": result.width, "h": result.height, "pdf_page": pdf_page, "half": half, "lines": result.lines}
+            )
             for hint in result.hints:
                 possible_missing.append(
                     {
                         "kind": hint.kind,
                         "page": len(pages),
-                        "pdf_page": source_index + 1 + (1 if cover_removed else 0),
-                        "half": ("left", "right")[index % 2] if split_left_right else None,
+                        "pdf_page": pdf_page,
+                        "half": half,
                         "line": hint.line_number,
                         "before": hint.before_text,
                         "after": hint.after_text,
@@ -248,7 +256,12 @@ def _run_local_ocr_job(
             log(f"有 {gap_count} 處可能漏行、{unclear_count} 行認不清楚，位置列在下方")
 
         _update_job(
-            job_id, status="done", pages=pages, possible_missing=possible_missing, finished_at=time.time()
+            job_id,
+            status="done",
+            pages=pages,
+            layout=layout,
+            possible_missing=possible_missing,
+            finished_at=time.time(),
         )
     except Exception as exc:  # noqa: BLE001
         _update_job(
@@ -319,6 +332,8 @@ def ocr_pdf_start():
             "current_page": 0,
             "total_pages": None,
             "pages": None,
+            # 每一頁的版面（每一行的位置），跟 pages 一起在完成時填入
+            "layout": None,
             # 要請人對照原檔確認的位置（行距異常可能漏行、或某一行認不清楚），
             # 跟 pages 一起在完成時填入。
             "possible_missing": None,

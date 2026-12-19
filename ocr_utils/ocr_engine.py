@@ -83,11 +83,68 @@ class PageOcr(NamedTuple):
     text：依閱讀順序組合的文字（保留原始簡體，尚未轉繁）。
     hints：要請人對照原檔確認的位置（見 line_layout.find_hints）。
     recovered：有幾行是第二次偵測補回來的（見 _recover_missed_lines）。
+    lines：每一行在頁面上的位置，順序跟 text 的行一樣（見 _line_geometry）。
+    width、height：頁面圖片的大小（像素），lines 的座標都以它為準。
     """
 
     text: str
     hints: list[Hint]
     recovered: int
+    lines: list[dict]
+    width: int
+    height: int
+
+
+def _ink_extent(dark: np.ndarray, line: Line) -> tuple[float, float]:
+    """這一行實際墨跡的左右緣：在這一行的高度範圍內，從 OCR 框往左右延伸，中間的
+    空白不超過約一個字寬就算同一行。OCR 框常常沒包到行尾的「……」「——」，後端判斷
+    這一行寫滿了沒有時要用墨跡才量得準。"""
+    quad = line.quad
+    left, right = int(quad[:, 0].min()), int(quad[:, 0].max())
+    y0 = int(max(0, quad[:, 1].min()))
+    y1 = int(min(dark.shape[0], quad[:, 1].max() + 1))
+    if y1 <= y0:
+        return float(left), float(right)
+    cols = dark[y0:y1].sum(axis=0) >= 2
+    gap = max(int(line.height * 1.2), 3)
+    x, blank = right, 0
+    while x + 1 < len(cols) and blank <= gap:
+        x += 1
+        if cols[x]:
+            right, blank = x, 0
+        else:
+            blank += 1
+    x, blank = left, 0
+    while x - 1 >= 0 and blank <= gap:
+        x -= 1
+        if cols[x]:
+            left, blank = x, 0
+        else:
+            blank += 1
+    return float(left), float(right)
+
+
+def _line_geometry(pixels: np.ndarray, lines: list[Line]) -> list[dict]:
+    """給後端 Stage 1 依版面接行用（見 zh-cn-to-tw-backend 的 pipeline/layout_join.py）：
+    每一行的文字、OCR 框左右緣與垂直中心、框高、墨跡左右緣，單位是像素，取到小數一位
+    （送出去的 JSON 小一點，精度遠超過需要）。"""
+    gray = pixels.mean(axis=2) if pixels.ndim == 3 else pixels
+    dark = gray < 150
+    out = []
+    for line in lines:
+        ink_left, ink_right = _ink_extent(dark, line)
+        out.append(
+            {
+                "text": line.text,
+                "left": round(float(line.left_mid[0]), 1),
+                "right": round(float(line.right_mid[0]), 1),
+                "y": round(float((line.left_mid[1] + line.right_mid[1]) / 2), 1),
+                "height": round(line.height, 1),
+                "ink_left": ink_left,
+                "ink_right": ink_right,
+            }
+        )
+    return out
 
 
 # 同一時間只能有一個呼叫在用辨識引擎：偵測門檻是寫進引擎物件裡的狀態
@@ -298,4 +355,11 @@ def ocr_page(image: Image.Image, box_thresh: float | None = None) -> PageOcr:
         blank_line_ratio=config.OCR_GAP_BLANK_LINE_RATIO,
         min_rows=config.OCR_GAP_MIN_ROWS,
     )
-    return PageOcr("\n".join(line.text for line in ordered), hints, len(recovered))
+    return PageOcr(
+        "\n".join(line.text for line in ordered),
+        hints,
+        len(recovered),
+        _line_geometry(pixels, ordered),
+        int(pixels.shape[1]),
+        int(pixels.shape[0]),
+    )
