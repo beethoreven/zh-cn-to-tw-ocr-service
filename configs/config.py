@@ -31,6 +31,12 @@ PDF_RENDER_DPI = int(os.environ.get("PDF_RENDER_DPI", "200"))
 PDF_RENDER_DPI_MIN = 100
 PDF_RENDER_DPI_MAX = 400
 
+# 一頁最多畫成幾個像素，超過就降低那一頁的解析度。只限制 dpi 不夠：頁面的尺寸是
+# PDF 自己寫的，幾百 bytes 的檔案就能宣告一頁好幾公尺見方，用 200 dpi 畫要十幾 GB
+# 記憶體。4,000 萬像素大於 A3 用 400 dpi（約 3,100 萬），正常的頁面不受影響。
+# Mac 10.15 版的 TesseractOCRManager.swift 用同一個值。
+PDF_RENDER_MAX_PAGE_PIXELS = 40_000_000
+
 # RapidOCR 偵測階段候選文字框的信心分數門檻（不是辨識信心）。套件自帶
 # config.yaml 預設 0.5，實測撞到真實案例：一份劇本裡有兩整行清清楚楚的
 # 文字，候選框信心分數卡在 0.3~0.5 之間，被 0.5 這個門檻擋掉、整行憑空

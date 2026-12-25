@@ -152,7 +152,13 @@ def _run_local_ocr_job(
             _update_job(job_id, logs=list(logs))
 
         total_pages = get_pdf_page_count(pdf_path)
-        page_images = render_pdf_pages(pdf_path, dpi=dpi)
+        page_images = render_pdf_pages(
+            pdf_path,
+            dpi=dpi,
+            on_reduced=lambda number, actual: log(
+                f"PDF 第 {number} 頁的尺寸太大，解析度從 {dpi} 降到 {actual}，這一頁請對照原檔確認"
+            ),
+        )
         cover_removed = False
 
         if not detect_cover:

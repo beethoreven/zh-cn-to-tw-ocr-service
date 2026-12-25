@@ -95,6 +95,7 @@ OCR 之前，頁面依序經過兩個可選步驟，由前端的兩個開關控�
 
 - `/ocr/pdf/start` 要求 `X-OCR-Token` header 帶上殼啟動服務時給的隨機 token。同一台機器上的其他程式或網頁都碰得到 localhost 的這個 port，用一個只有殼知道的隨機值防止冒充。
 - 請求帶的 `dpi` 必須介於 100–400，超出範圍回 400：一個很大的 dpi 會配置一張巨大的點陣圖，一頁就能吃掉好幾 GB 記憶體。
+- 一頁最多畫成 4,000 萬像素（大於 A3 用 400 dpi），超過就自動降低那一頁的解析度並寫進紀錄：頁面的尺寸是 PDF 自己寫的，只限制 dpi 擋不住宣告成好幾公尺見方的頁面。
 - CORS 放行清單要涵蓋桌面殼載入網頁的每一種方式，漏了任何一種，桌面版打這支服務的請求都會被擋：
   - `https://zh-cn-to-tw.example`：Windows 版（WebView2 虛擬主機）。
   - `zhcntotw://app`：Mac 版（自訂 scheme）。
@@ -314,6 +315,7 @@ When to start and stop is decided entirely by the desktop shell and the frontend
 
 - `/ocr/pdf/start` requires an `X-OCR-Token` header carrying the random token the shell gave when starting the service. Other programs or web pages on the same machine can reach this localhost port, and a random value only the shell knows prevents impersonation.
 - A request's `dpi` must be between 100 and 400, otherwise 400 is returned: a huge dpi would allocate a giant bitmap eating several GB of memory for one page.
+- A page is rendered to at most 40 million pixels (more than A3 at 400 dpi); beyond that its resolution is lowered and noted in the log. Page size is whatever the PDF declares, so limiting dpi alone does not stop a page several metres wide.
 - The CORS allow-list must cover every way the desktop shells load the page; missing one blocks every request from that desktop build:
   - `https://zh-cn-to-tw.example`: the Windows build (WebView2 virtual host).
   - `zhcntotw://app`: the Mac build (custom scheme).
